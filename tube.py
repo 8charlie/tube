@@ -167,7 +167,7 @@ class State:
         self.subs.append({"id": channel_id, "name": name})
         self.subs.sort(key=lambda s: s["name"].casefold())
         save(SUBS, self.subs)
-        return f"Subscribed to {name}; it shows up in the feed after a refresh"
+        return f"Subscribed to {name}"
 
     def set_watched(self, v, on):
         """Either way the video's progress is cleared, so it next plays from
@@ -297,6 +297,26 @@ def refresh(wait=True):
         return True
 
 
+def refresh_channel(channel_id):
+    """Fetch one channel, a new subscription, into the feed now rather than
+    at the next refresh. It doesn't count as a refresh, so the rest of the
+    feed goes stale on time. Returns whether the feed changed."""
+    try:
+        videos = fetch_channel_feed(channel_id)
+    except (OSError, urllib.error.URLError, ET.ParseError):
+        return False  # the next refresh will have it
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with open(CACHE / "refresh.lock", "w") as lock:
+        # after any refresh that's running, which may not include the channel
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not any(s["id"] == channel_id for s in load(SUBS, [])):
+            return False  # unsubscribed meanwhile
+        feed = load(FEED, {"updated": 0, "channels": {}})
+        feed["channels"][channel_id] = videos
+        save(FEED, feed)
+        return True
+
+
 def ytdlp_list(target, limit):
     proc = subprocess.run(
         ["yt-dlp", "--no-warnings", "--flat-playlist", "-J",
@@ -367,7 +387,7 @@ def url(v):
 # Either reply can be {"req": n, "error": "..."} instead. Unprompted events:
 #
 #   {"event": "thumb", "id": video id, "path": ...}  a thumbnail downloaded
-#   {"event": "feed-updated"}                        a background refresh finished
+#   {"event": "feed-updated"}                        the feed changed in the background
 
 def video_row(v, state, subscribed):
     dur, resume = state.duration(v), state.resume(v)
@@ -503,6 +523,19 @@ class Server:
 
         threading.Thread(target=wait, daemon=True).start()
 
+    def fetch_new_sub(self, channel_id):
+        """Add a new subscription's videos to the feed, in a separate process
+        like refresh_in_background, and tell the front-end."""
+        def wait():
+            done = subprocess.run(
+                [sys.executable, "-I", __file__, "refresh", f"--channel={channel_id}"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True)
+            if done.returncode == 0:
+                self.emit({"event": "feed-updated"})
+
+        threading.Thread(target=wait, daemon=True).start()
+
     def action(self, msg):
         cmd, key = msg.get("cmd"), msg.get("id")
         with self.lock:
@@ -532,6 +565,8 @@ class Server:
                 if not v.get("channel_id"):
                     return {"status": "This video's channel isn't known"}
                 status = state.toggle_sub(v["channel_id"], v.get("channel") or v["channel_id"])
+                if state.subscribed(v["channel_id"]):
+                    self.fetch_new_sub(v["channel_id"])
                 changed = [k for k in self.known.values()
                            if k.get("channel_id") == v["channel_id"]]
             else:
@@ -716,12 +751,16 @@ def main():
     p = sub.add_parser("refresh", help="refresh the subscription feed")
     p.add_argument("--no-wait", action="store_true",
                    help="exit if another refresh is already running")
+    p.add_argument("--channel", metavar="ID",
+                   help="fetch only this subscribed channel; exit 1 if the feed didn't change")
     p = sub.add_parser("import-freetube", help="import FreeTube data")
     p.add_argument("--dir", type=Path, default=HOME / ".config/FreeTube")
     sub.add_parser("serve", help="the front-end's backend (JSON lines on stdin/stdout)")
     args = parser.parse_args()
 
     if args.cmd == "refresh":
+        if args.channel:
+            sys.exit(0 if refresh_channel(args.channel) else 1)
         refresh(wait=not args.no_wait)
         return
     if args.cmd == "import-freetube":
