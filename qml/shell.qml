@@ -268,6 +268,12 @@ ShellRoot {
         } else if (stack.length > 1) {
             stack.pop();
             show(true);
+            // Reread the cached feed, picking up the timer's refreshes; the
+            // backend refetches it in the background only if it's stale, so
+            // going back and forth doesn't hammer YouTube. Not while a load is
+            // in flight: a second one could start a second full refresh.
+            if (view.kind === "feed" && view.items !== null && !view.refreshing)
+                load(view);
         } else {
             quit();
         }

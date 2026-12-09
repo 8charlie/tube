@@ -488,14 +488,18 @@ class Server:
             self.refreshing = True
 
         def wait():
-            subprocess.run([sys.executable, "-I", __file__, "refresh", "--no-wait"],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, start_new_session=True)
-            # if the timer's refresh was running, --no-wait left it to that one
-            with open(CACHE / "refresh.lock", "w") as lock:
-                fcntl.flock(lock, fcntl.LOCK_SH)
-            if load(FEED, {}).get("updated", 0) > updated:
-                self.emit({"event": "feed-updated"})
+            try:
+                subprocess.run([sys.executable, "-I", __file__, "refresh", "--no-wait"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, start_new_session=True)
+                # if the timer's refresh was running, --no-wait left it to that one
+                with open(CACHE / "refresh.lock", "w") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_SH)
+                if load(FEED, {}).get("updated", 0) > updated:
+                    self.emit({"event": "feed-updated"})
+            finally:
+                with self.lock:  # so a long session goes stale, and refreshes, again
+                    self.refreshing = False
 
         threading.Thread(target=wait, daemon=True).start()
 
