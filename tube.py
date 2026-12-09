@@ -298,21 +298,31 @@ def refresh(wait=True):
 
 
 def refresh_channel(channel_id):
-    """Fetch one channel, a new subscription, into the feed now rather than
-    at the next refresh. It doesn't count as a refresh, so the rest of the
+    """Bring one channel in the feed in line with the subscriptions now
+    rather than at the next refresh: fetch a new subscription's videos, or
+    drop an old one's. It doesn't count as a refresh, so the rest of the
     feed goes stale on time. Returns whether the feed changed."""
-    try:
-        videos = fetch_channel_feed(channel_id)
-    except (OSError, urllib.error.URLError, ET.ParseError):
-        return False  # the next refresh will have it
+    def subscribed():
+        return any(s["id"] == channel_id for s in load(SUBS, []))
+
+    videos = None
+    if subscribed():
+        try:
+            videos = fetch_channel_feed(channel_id)
+        except (OSError, urllib.error.URLError, ET.ParseError):
+            return False  # the next refresh will have it
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / "refresh.lock", "w") as lock:
-        # after any refresh that's running, which may not include the channel
+        # after any refresh that's running, which may predate the change
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not any(s["id"] == channel_id for s in load(SUBS, [])):
-            return False  # unsubscribed meanwhile
         feed = load(FEED, {"updated": 0, "channels": {}})
-        feed["channels"][channel_id] = videos
+        # (re)subscribing or unsubscribing meanwhile started another of these
+        if subscribed():
+            if videos is None:
+                return False
+            feed["channels"][channel_id] = videos
+        elif feed["channels"].pop(channel_id, None) is None:
+            return False
         save(FEED, feed)
         return True
 
@@ -523,9 +533,10 @@ class Server:
 
         threading.Thread(target=wait, daemon=True).start()
 
-    def fetch_new_sub(self, channel_id):
-        """Add a new subscription's videos to the feed, in a separate process
-        like refresh_in_background, and tell the front-end."""
+    def refresh_channel_in_background(self, channel_id):
+        """Add or drop a channel whose subscription changed (refresh_channel)
+        in a separate process, like refresh_in_background, and tell the
+        front-end."""
         def wait():
             done = subprocess.run(
                 [sys.executable, "-I", __file__, "refresh", f"--channel={channel_id}"],
@@ -544,7 +555,9 @@ class Server:
                 if cmd != "subscribe":
                     raise ValueError(f"{cmd!r} needs a video")
                 name = next((s["name"] for s in state.subs if s["id"] == key), key)
-                return {"status": state.toggle_sub(key, name)}
+                status = state.toggle_sub(key, name)
+                self.refresh_channel_in_background(key)
+                return {"status": status}
             v = self.known.get(key)
             if v is None:
                 raise ValueError(f"unknown video {key!r}")
@@ -565,8 +578,7 @@ class Server:
                 if not v.get("channel_id"):
                     return {"status": "This video's channel isn't known"}
                 status = state.toggle_sub(v["channel_id"], v.get("channel") or v["channel_id"])
-                if state.subscribed(v["channel_id"]):
-                    self.fetch_new_sub(v["channel_id"])
+                self.refresh_channel_in_background(v["channel_id"])
                 changed = [k for k in self.known.values()
                            if k.get("channel_id") == v["channel_id"]]
             else:
@@ -752,7 +764,8 @@ def main():
     p.add_argument("--no-wait", action="store_true",
                    help="exit if another refresh is already running")
     p.add_argument("--channel", metavar="ID",
-                   help="fetch only this subscribed channel; exit 1 if the feed didn't change")
+                   help="only fetch this channel if subscribed, or drop it from the feed "
+                        "if not; exit 1 if the feed didn't change")
     p = sub.add_parser("import-freetube", help="import FreeTube data")
     p.add_argument("--dir", type=Path, default=HOME / ".config/FreeTube")
     sub.add_parser("serve", help="the front-end's backend (JSON lines on stdin/stdout)")
