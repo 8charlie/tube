@@ -78,6 +78,16 @@ ShellRoot {
         return words.every(w => text.includes(w));
     }
 
+    // The video id if text is a link to a YouTube video (watch, youtu.be,
+    // shorts, live or embed, with or without https://), otherwise "".
+    function videoId(text) {
+        const m = text.trim().match(new RegExp(
+            "^(?:https?://)?(?:(?:www|m|music)\\.)?" +
+            "(?:youtube(?:-nocookie)?\\.com/(?:watch\\?(?:[^#\\s]*&)?v=|(?:shorts|live|embed|v)/)" +
+            "|youtu\\.be/)([\\w-]{11})(?![\\w-])\\S*$", "i"));
+        return m ? m[1] : "";
+    }
+
     // Put the top view on screen. With keep, the selection stays on the same
     // item, or in the same place if the item left the list; otherwise it
     // goes to the top.
@@ -310,6 +320,9 @@ ShellRoot {
         const query = input.text.trim();
         if (!query)  // nothing to search for: done, with the (cleared) filter
             return leaveInsert();
+        const id = videoId(query);
+        if (id)  // a pasted link: play the video rather than search for the link
+            return play({key: id});
         Object.assign(view, beforeInsert);  // what was typed is a query, not a filter
         leaveInsert();
         if (view.kind === "prompt")
@@ -417,7 +430,8 @@ ShellRoot {
         if (mode === "insert")
             return [
                 ["insert", [["Esc or Ctrl+Enter", "done, keeping the filter"], ["Ctrl+j/k", "move"]]],
-                ["search", [["Enter", "search YouTube"], ["Ctrl+Enter", "also does when nothing matches"]]],
+                ["search", [["Enter", "search YouTube, or play a video link"],
+                            ["Ctrl+Enter", "also does when nothing matches"]]],
                 ["", []],
             ];
         if (channels)
@@ -449,9 +463,9 @@ ShellRoot {
         if (error)
             return "⚠ " + error;
         if (filter)
-            return mode === "insert"
-                ? `Nothing matches. Enter searches YouTube for “${filter.trim()}”`
-                : `Nothing matches “${filter}”`;
+            return mode !== "insert" ? `Nothing matches “${filter}”`
+                : videoId(filter) ? "Enter plays the video"
+                : `Nothing matches. Enter searches YouTube for “${filter.trim()}”`;
         return {
             feed: "No videos yet. Subscribe to channels with s.",
             later: "Nothing saved. Press w on a video to watch it later.",
