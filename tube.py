@@ -393,6 +393,8 @@ def url(v):
 #   {"req": 2, "cmd": "later" | "watched" | "subscribe" | "copy" | "play",
 #    "id": video id}  (or a channel id with "channel": true, for "subscribe")
 #     -> {"req": 2, "status": "...", "items": [rows that changed]}
+#   The id is of a video in a list sent, except that "play" takes any video
+#   id (from a link typed into the search bar).
 #
 # Either reply can be {"req": n, "error": "..."} instead. Unprompted events:
 #
@@ -559,6 +561,8 @@ class Server:
                 self.refresh_channel_in_background(key)
                 return {"status": status}
             v = self.known.get(key)
+            if v is None and cmd == "play" and re.fullmatch(r"[A-Za-z0-9_-]{11}", key or ""):
+                v = {"id": key}  # from a link typed into the search bar
             if v is None:
                 raise ValueError(f"unknown video {key!r}")
             if cmd == "play":
@@ -591,17 +595,19 @@ class Server:
 def launch(start):
     """Open the front-end, which starts `tube serve` as its backend. start
     is {"search": query} to open on a search ("" to type one)."""
-    env = dict(os.environ, TUBE_START=json.dumps(start), TUBE_BACKEND=json.dumps(
-        [sys.executable, "-I", str(Path(__file__).resolve()), "serve"]))
+    env = dict(os.environ, TUBE_START=json.dumps(start), TUBE_DATA=str(DATA),
+               TUBE_BACKEND=json.dumps(
+                   [sys.executable, "-I", str(Path(__file__).resolve()), "serve"]))
     os.execvpe("quickshell", ["quickshell", "--no-duplicate", "--path", str(QML)], env)
 
 
 def play(v, state):
     PROGRESS.mkdir(parents=True, exist_ok=True)
-    args = ["--force-window=immediate", f"--force-media-title={v['title']}",
-            f"--script={PROGRESS_SCRIPT}",
+    args = ["--force-window=immediate", f"--script={PROGRESS_SCRIPT}",
             f"--script-opts-append=tube-id={v['id']}",
             f"--script-opts-append=tube-progress-dir={PROGRESS}"]
+    if v.get("title"):  # otherwise mpv gets it from yt-dlp
+        args.append(f"--force-media-title={v['title']}")
     # mpv resumes from its own saved position. When tube's record is newer
     # (or mpv has none), drop mpv's and start where tube says; finished
     # videos start over rather than resume near the end.
@@ -615,7 +621,7 @@ def play(v, state):
         args.append(f"--start={resume[0]:.1f}")
     # the picker quits right away, so `tube mpv` waits for mpv instead
     subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "mpv",
-                      v["title"], *args, url(v)],
+                      v.get("title") or url(v), *args, url(v)],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
 

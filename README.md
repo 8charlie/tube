@@ -31,6 +31,7 @@ Normal mode:
 | W | watch later list |
 | S | subscriptions list |
 | r | refresh the feed now |
+| t | next colour theme (nord, catppuccin mocha and latte, gruvbox dark), remembered |
 | h or Esc | back (Esc first clears an active filter) |
 | q | quit |
 
@@ -39,7 +40,7 @@ Insert mode:
 | Key | Action |
 |---|---|
 | typing | filters the list |
-| Enter | search YouTube for the typed text |
+| Enter | search YouTube for the typed text (a link to a video plays it instead) |
 | Esc or Ctrl+Enter | back to normal mode, keeping the filter (Ctrl+Enter searches instead when nothing matches) |
 | Ctrl+j / Ctrl+k | down / up |
 | Ctrl+h / Ctrl+l | cursor left / right |
