@@ -377,6 +377,7 @@ ShellRoot {
             "W": () => openList("later"),
             "S": () => openList("subs"),
             "r": refreshFeed,
+            "t": () => { Theme.cycle(); say("theme: " + Theme.name); },
             "q": quit,
         }[text];
         if (!action)
@@ -438,7 +439,7 @@ ShellRoot {
             return [
                 ["move", [["j/k", "down/up"], ["g/G", "top/bottom"], ["i or /", "filter"]]],
                 ["channel", [["Enter or l", "open"], ["s", "unsubscribe"]]],
-                ["go to", [["h or Esc", "back"], ["q", "quit"]]],
+                ["go to", [["t", "theme: " + Theme.name], ["h or Esc", "back"], ["q", "quit"]]],
             ];
         const it = list.currentItem;
         return [
@@ -451,7 +452,7 @@ ShellRoot {
                        ["s", it && it.subscribed ? "unsubscribe" : "subscribe"],
                        ["y", "copy link"]]],
             ["go to", [["W", "watch later list"], ["S", "subscriptions"], ["r", "refresh feed"],
-                       ["h or Esc", "back"], ["q", "quit"]]],
+                       ["t", "theme: " + Theme.name], ["h or Esc", "back"], ["q", "quit"]]],
         ];
     }
 

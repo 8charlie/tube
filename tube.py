@@ -595,8 +595,9 @@ class Server:
 def launch(start):
     """Open the front-end, which starts `tube serve` as its backend. start
     is {"search": query} to open on a search ("" to type one)."""
-    env = dict(os.environ, TUBE_START=json.dumps(start), TUBE_BACKEND=json.dumps(
-        [sys.executable, "-I", str(Path(__file__).resolve()), "serve"]))
+    env = dict(os.environ, TUBE_START=json.dumps(start), TUBE_DATA=str(DATA),
+               TUBE_BACKEND=json.dumps(
+                   [sys.executable, "-I", str(Path(__file__).resolve()), "serve"]))
     os.execvpe("quickshell", ["quickshell", "--no-duplicate", "--path", str(QML)], env)
 
 

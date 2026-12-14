@@ -31,6 +31,7 @@ Normal mode:
 | W | watch later list |
 | S | subscriptions list |
 | r | refresh the feed now |
+| t | next colour theme (nord, catppuccin mocha and latte, gruvbox dark), remembered |
 | h or Esc | back (Esc first clears an active filter) |
 | q | quit |
 
